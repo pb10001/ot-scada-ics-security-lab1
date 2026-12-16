@@ -1,0 +1,40 @@
+services:
+  openplc:
+    image: ghcr.io/autonomy-logic/openplc-runtime:latest
+    container_name: ot_openplc
+    cap_add:
+      - SYS_NICE
+      - SYS_RESOURCE
+    ports:
+      - "8443:8443"   # API pentru OpenPLC Editor v4
+      - "5020:502"    # Modbus TCP (5020 pe laptop, 502 în Docker)
+    volumes:
+      - openplc_data:/var/run/runtime
+    networks:
+      ot_scada_net:
+        ipv4_address: 10.10.2.10
+
+  fuxa:
+    image: frangoteam/fuxa:latest
+    container_name: ot_fuxa_scada
+    ports:
+      - "1881:1881"
+    volumes:
+      - ./fuxa_data/appdata:/usr/src/app/FUXA/server/_appdata
+      - ./fuxa_data/db:/usr/src/app/FUXA/server/_db
+      - ./fuxa_data/logs:/usr/src/app/FUXA/server/_logs
+    networks:
+      ot_scada_net:
+        ipv4_address: 10.10.2.20
+    depends_on:
+      - openplc
+
+volumes:
+  openplc_data:
+
+networks:
+  ot_scada_net:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 10.10.2.0/24

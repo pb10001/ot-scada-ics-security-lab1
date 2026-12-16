@@ -1,0 +1,6 @@
+venv/
+__pycache__/
+*.pyc
+fuxa_data/
+.agents/
+.DS_Store
