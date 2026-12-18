@@ -4,3 +4,4 @@ __pycache__/
 fuxa_data/
 .agents/
 .DS_Store
+CONTEXT.md

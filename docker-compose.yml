@@ -1,18 +1,61 @@
 services:
+  ot_firewall:
+    image: alpine:3.20
+    container_name: ot_firewall
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    sysctls:
+      - net.ipv4.ip_forward=1
+    ports:
+      - "8443:8443"
+    networks:
+      ot_field_net:
+        ipv4_address: 10.10.1.254
+      ot_scada_net:
+        ipv4_address: 10.10.2.254
+      it_corp_net:
+        ipv4_address: 10.10.3.254
+    command: >
+      sh -c "
+      apk add --no-cache iptables tcpdump &&
+      iptables -F &&
+      iptables -t nat -F &&
+      iptables -P FORWARD DROP &&
+      iptables -A FORWARD -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT &&
+      iptables -t nat -A PREROUTING -p tcp --dport 8443 -j DNAT --to-destination 10.10.1.10:8443 &&
+      iptables -A FORWARD -p tcp -d 10.10.1.10 --dport 8443 -j ACCEPT &&
+      iptables -t nat -A PREROUTING -s 10.10.2.20 -p tcp --dport 502 -j DNAT --to-destination 10.10.1.10:502 &&
+      iptables -t nat -A PREROUTING -s 10.10.2.20 -p tcp --dport 503 -j DNAT --to-destination 10.10.1.11:502 &&
+      iptables -A FORWARD -s 10.10.2.20 -d 10.10.1.0/24 -p tcp --dport 502 -j ACCEPT &&
+      iptables -t nat -A PREROUTING -s 10.10.3.0/24 -p tcp --dport 1502 -j DNAT --to-destination 10.10.1.10:502 &&
+      iptables -A FORWARD -s 10.10.3.0/24 -d 10.10.1.10 -p tcp --dport 502 -j ACCEPT &&
+      iptables -A FORWARD -j LOG --log-prefix '[OT-FW-DROP] ' &&
+      iptables -t nat -A POSTROUTING -d 10.10.1.0/24 -j MASQUERADE &&
+      echo '[OT-FW] Purdue Firewall & NAT rules active.' &&
+      tail -f /dev/null
+      "
+
   openplc:
     image: ghcr.io/autonomy-logic/openplc-runtime:latest
     container_name: ot_openplc
     cap_add:
       - SYS_NICE
       - SYS_RESOURCE
-    ports:
-      - "8443:8443"   # API pentru OpenPLC Editor v4
-      - "5020:502"    # Modbus TCP (5020 pe laptop, 502 în Docker)
     volumes:
       - openplc_data:/var/run/runtime
     networks:
-      ot_scada_net:
-        ipv4_address: 10.10.2.10
+      ot_field_net:
+        ipv4_address: 10.10.1.10
+
+  solar_inverter:
+    build: ./simulators
+    container_name: ot_solar_inverter
+    volumes:
+      - ./simulators:/app
+    networks:
+      ot_field_net:
+        ipv4_address: 10.10.1.11
 
   fuxa:
     image: frangoteam/fuxa:latest
@@ -29,12 +72,34 @@ services:
     depends_on:
       - openplc
 
+  it_workstation:
+    image: python:3.11-slim
+    container_name: it_workstation
+    working_dir: /work
+    volumes:
+      - ./attacks:/work/attacks
+    command: sh -c "pip install -q pymodbus==3.7.4 && tail -f /dev/null"
+    networks:
+      it_corp_net:
+        ipv4_address: 10.10.3.50
+
 volumes:
   openplc_data:
 
 networks:
+  ot_field_net:
+    driver: bridge
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.10.1.0/24
   ot_scada_net:
     driver: bridge
     ipam:
       config:
         - subnet: 10.10.2.0/24
+  it_corp_net:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 10.10.3.0/24
